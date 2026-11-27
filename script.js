@@ -7,18 +7,20 @@ const toggle = player.querySelector('.toggle');
 const skipButtons = player.querySelectorAll('[data-skip]');
 const ranges = player.querySelectorAll('.player__slider');
 
-// Initial progress bar ko 0% par set karein (kyunki CSS mein default 50% hai)
-progressBar.style.flexBasis = '0%';
-
 // 1. Play / Pause toggle function
 function togglePlay() {
-  const method = video.paused ? 'play' : 'pause';
-  video[method]();
+  if (video.paused || video.ended) {
+    video.play().catch((err) => {
+      handleVideoError(err);
+    });
+  } else {
+    video.pause();
+  }
 }
 
 // 2. Button icon update karein (► ya ❚ ❚)
 function updateButton() {
-  const icon = this.paused ? '►' : '❚ ❚';
+  const icon = video.paused ? '►' : '❚ ❚';
   toggle.textContent = icon;
 }
 
@@ -41,9 +43,9 @@ function handleRangeUpdate() {
 
 // 5. Progress bar ko video time ke saath update karein
 function handleProgress() {
-  if (!video.duration) return;
-  const percent = (video.currentTime / video.duration) * 100;
+  const percent = video.duration ? (video.currentTime / video.duration) * 100 : 0;
   progressBar.style.flexBasis = `${percent}%`;
+  progressBar.style.width = `${percent}%`;
 }
 
 // 6. Progress bar par click ya drag karke video seek karein
@@ -53,17 +55,40 @@ function scrub(e) {
   video.currentTime = scrubTime;
 }
 
-// 7. Edge case: Agar download.mp4 load na ho toh error handle karein
+// 7. Robust Video Error Handling
 function handleVideoError() {
-  const existingError = player.querySelector('.player__error');
-  if (existingError) return;
+  let errorMessage = 'Error: Unable to load or play the video.';
 
-  const errorDiv = document.createElement('div');
-  errorDiv.className = 'player__error';
-  errorDiv.textContent = 'Error: Video failed to load.';
-  errorDiv.style.cssText =
-    'position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:#fff; background:rgba(0,0,0,0.8); padding:10px 15px; font-size:16px; border-radius:4px;';
-  player.appendChild(errorDiv);
+  if (video.error) {
+    switch (video.error.code) {
+      case video.error.MEDIA_ERR_ABORTED:
+        errorMessage = 'Error: Video playback was aborted.';
+        break;
+      case video.error.MEDIA_ERR_NETWORK:
+        errorMessage = 'Error: A network error caused the video download to fail.';
+        break;
+      case video.error.MEDIA_ERR_DECODE:
+        errorMessage = 'Error: The video playback was aborted due to a corruption problem.';
+        break;
+      case video.error.MEDIA_ERR_SRC_NOT_SUPPORTED:
+        errorMessage = 'Error: The video format is not supported or file is missing.';
+        break;
+      default:
+        errorMessage = 'Error: An unknown error occurred while loading the video.';
+    }
+  }
+
+  let errorDiv = player.querySelector('.player__error');
+  if (!errorDiv) {
+    errorDiv = document.createElement('div');
+    errorDiv.className = 'player__error';
+    errorDiv.setAttribute('role', 'alert');
+    errorDiv.style.cssText =
+      'position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:#fff; background:rgba(220, 53, 69, 0.9); padding:12px 18px; font-size:16px; border-radius:5px; text-align:center; z-index:10;';
+    player.appendChild(errorDiv);
+  }
+
+  errorDiv.textContent = errorMessage;
 }
 
 // Event Listeners
@@ -71,7 +96,14 @@ video.addEventListener('click', togglePlay);
 video.addEventListener('play', updateButton);
 video.addEventListener('pause', updateButton);
 video.addEventListener('timeupdate', handleProgress);
+video.addEventListener('loadedmetadata', handleProgress);
 video.addEventListener('error', handleVideoError);
+video.addEventListener('stalled', handleVideoError);
+
+// Agar script load hone se pehle hi video fail ho chuka ho
+if (video.error || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+  handleVideoError();
+}
 
 toggle.addEventListener('click', togglePlay);
 
